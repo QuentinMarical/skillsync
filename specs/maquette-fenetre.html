@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillSync : maquette de la fenêtre</title>
+<style>
+  /* Direction : l'horaire de gare. Des départs à h00, h15, h30, h45, lisibles d'un coup d'œil. */
+  :root {
+    --rail: #14366b; --signal: #ffcc00; --paper: #ffffff; --ink: #17202e;
+    --soft: #5b687c; --line: #d9dee7; --wash: #eef1f6;
+    --num: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif;
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --rail: #1b4486; --paper: #151b26; --ink: #e8ecf3; --soft: #9aa7bb; --line: #2b3546; --wash: #1d2533; }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 14px/1.45 var(--text); background: #8d97a8; color: var(--ink); padding: 16px; }
+  .demo { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 12px; color: #101828; }
+  .demo span { width: 100%; text-align: center; font-size: 12px; }
+  .window { width: min(440px, 100%); margin: 0 auto; background: var(--paper); border-radius: 8px; overflow: hidden; box-shadow: 0 18px 50px #0006; }
+  button, select { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--paper); border-radius: 4px; padding: 6px 12px; }
+  button:disabled { cursor: default; opacity: .5; }
+  :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+  .title { display: flex; justify-content: space-between; padding: 8px 14px; font-size: 12px; color: var(--soft); border-bottom: 1px solid var(--line); }
+  .board { background: var(--rail); color: #fff; padding: 18px 20px 20px; }
+  .next { display: flex; align-items: baseline; gap: 12px; }
+  .next time { font: 600 64px/1 var(--num); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+  .next p { color: #c8d6ee; }
+  .hour { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); margin: 18px 0 16px; border-top: 3px solid #ffffff55; }
+  .hour div { position: relative; padding-top: 8px; font: 15px var(--num); color: #c8d6ee; }
+  .hour div::before { content: ""; position: absolute; left: 0; top: -8px; width: 3px; height: 13px; background: #fff; }
+  .hour div.is-next { color: var(--signal); }
+  .hour div.is-next::before { background: var(--signal); width: 7px; left: -2px; }
+  .now { position: absolute; top: -8px; width: 13px; height: 13px; margin-left: -6px; border-radius: 50%; background: var(--signal); border: 3px solid var(--rail); }
+  .go { width: 100%; padding: 11px; background: var(--signal); border-color: var(--signal); color: #17202e; font-weight: 600; }
+  .last { padding: 10px 20px; background: var(--wash); border-bottom: 1px solid var(--line); }
+  nav { display: flex; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 10px 14px 8px; background: none; color: var(--soft); }
+  nav button[aria-selected="true"] { border-color: var(--rail); color: var(--ink); font-weight: 600; }
+  section { padding: 12px 20px 18px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .row b { font-weight: 500; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .row small { color: var(--soft); }
+  input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--rail); }
+  .actions { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; gap: 8px; }
+  .primary { background: var(--rail); border-color: var(--rail); color: #fff; }
+  pre { margin-top: 12px; padding: 10px 12px; background: var(--wash); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 Consolas, monospace; }
+  .warn { margin-top: 10px; padding: 10px 12px; border: 1px solid #c99a00; background: #fff6cc; color: #3d3200; border-radius: 4px; }
+  .field { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 8px; padding: 9px 0; }
+  select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); }
+  .login { padding: 28px 20px 32px; text-align: center; }
+  .login h1 { font: 600 24px var(--num); margin-bottom: 8px; }
+  .code { font: 600 40px var(--num); letter-spacing: .08em; margin: 18px 0; }
+  .login .go { margin-bottom: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="demo">
+  <span>Maquette avec des données d'exemple : rien n'est synchronisé.</span>
+  <button data-view="main">Fenêtre principale</button>
+  <button data-view="login">Première connexion</button>
+</div>
+
+<main class="window">
+  <div class="title"><span>SkillSync</span><span>QuentinMarical / skillsync-data</span></div>
+
+  <div id="login" class="login" hidden>
+    <h1>Connexion à GitHub</h1>
+    <p>Recopiez ce code sur la page GitHub qui va s'ouvrir.</p>
+    <p class="code">4F2A-91C7</p>
+    <button class="go">Copier le code et ouvrir GitHub</button>
+    <p><small>Vos skills iront dans un dépôt privé du compte que vous choisirez.</small></p>
+  </div>
+
+  <div id="main">
+    <div class="board">
+      <div class="next"><time id="at">--:--</time><p id="in">Prochain passage</p></div>
+      <div class="hour" id="hour" aria-label="Passages de l'heure en cours"></div>
+      <button class="go" id="sync">Synchroniser maintenant</button>
+    </div>
+    <p class="last" id="last">Dernier passage à 18:00 : 2 skills reçus, aucun conflit.</p>
+
+    <nav role="tablist">
+      <button role="tab" data-tab="skills" aria-selected="true">Skills</button>
+      <button role="tab" data-tab="deleted" aria-selected="false">Supprimés</button>
+      <button role="tab" data-tab="settings" aria-selected="false">Réglages</button>
+    </nav>
+
+    <section id="skills">
+      <label class="row"><input type="checkbox" data-src="AccessLint/skills" value="accessibility-scan" checked><b>accessibility-scan</b><small>AccessLint/skills</small></label>
+      <label class="row"><input type="checkbox" data-src="AccessLint/skills" value="accessibility-fix" checked><b>accessibility-fix</b><small>AccessLint/skills</small></label>
+      <label class="row"><input type="checkbox" data-src="bencium/bencium-marketplace" value="ui-typography"><b>ui-typography</b><small>bencium/bencium-marketplace</small></label>
+      <label class="row"><input type="checkbox" data-src="" value="frontend-orchestrator"><b>frontend-orchestrator</b><small>local, sans source</small></label>
+      <div class="actions"><small id="count"></small><button class="primary" id="share">Partager</button></div>
+      <div id="result" hidden></div>
+    </section>
+
+    <section id="deleted" hidden>
+      <div class="row"><b>skill-distill</b><button>Restaurer</button></div>
+      <p><small>La copie vient de l'historique de votre dépôt, même si la source a disparu d'Internet.</small></p>
+    </section>
+
+    <section id="settings" hidden>
+      <label class="field">Synchro automatique <input type="checkbox" checked></label>
+      <label class="field">Toutes les <select><option>15 minutes</option><option>30 minutes</option><option>5 minutes</option></select></label>
+      <label class="field">Sens <select><option>Envoie et reçoit</option><option>Envoie seulement</option><option>Reçoit seulement</option></select></label>
+      <div class="field">Compte GitHub <span>QuentinMarical <button>Changer</button></span></div>
+    </section>
+  </div>
+</main>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const all = (s) => [...document.querySelectorAll(s)];
+  const two = (n) => String(n).padStart(2, "0");
+
+  function tick() {
+    const now = new Date();
+    const next = new Date(now);
+    next.setMinutes((Math.floor(now.getMinutes() / 15) + 1) * 15, 0, 0);
+    $("#at").textContent = `${two(next.getHours())}:${two(next.getMinutes())}`;
+    const left = Math.ceil((next - now) / 60000);
+    $("#in").textContent = `Prochain passage, dans ${left} min`;
+    const slots = [0, 15, 30, 45].map((m) =>
+      `<div class="${m === next.getMinutes() ? "is-next" : ""}">${two(now.getHours())}:${two(m)}</div>`);
+    const position = (now.getMinutes() + now.getSeconds() / 60) / 60 * 100;
+    $("#hour").innerHTML = slots.join("") + `<span class="now" style="left:${position}%"></span>`;
+  }
+  tick();
+  setInterval(tick, 15000);
+
+  $("#sync").onclick = (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    button.textContent = "Synchronisation…";
+    setTimeout(() => {
+      button.disabled = false;
+      button.textContent = "Synchroniser maintenant";
+      const now = new Date();
+      $("#last").textContent = `Synchronisé à ${two(now.getHours())}:${two(now.getMinutes())} : tout est à jour.`;
+    }, 900);
+  };
+
+  function count() {
+    const n = all("#skills input:checked").length;
+    $("#count").textContent = `${n} sélectionné${n > 1 ? "s" : ""}`;
+    $("#share").disabled = n === 0;
+    $("#result").hidden = true;
+  }
+  all("#skills input").forEach((box) => (box.onchange = count));
+  count();
+
+  $("#share").onclick = () => {
+    const bySource = {};
+    let local = [];
+    for (const box of all("#skills input:checked")) {
+      if (box.dataset.src) (bySource[box.dataset.src] ??= []).push(box.value);
+      else local.push(box.value);
+    }
+    const lines = Object.entries(bySource).map(([src, names]) =>
+      `npx skills add ${src} ${names.map((n) => `--skill ${n}`).join(" ")} -g`);
+    let html = lines.length ? `<pre>${lines.join("\n")}</pre><div class="actions"><span></span><button>Copier</button></div>` : "";
+    if (local.length) {
+      html += `<div class="warn">${local.join(", ")} n'a pas de source publique. Le partager publie ses fichiers dans <b>QuentinMarical/skills-partage</b>, visible de tous.<div class="actions"><span></span><button>Voir les fichiers et publier</button></div></div>`;
+    }
+    $("#result").innerHTML = html;
+    $("#result").hidden = false;
+  };
+
+  all("[data-tab]").forEach((tab) => (tab.onclick = () => {
+    all("[data-tab]").forEach((t) => {
+      t.setAttribute("aria-selected", t === tab);
+      $(`#${t.dataset.tab}`).hidden = t !== tab;
+    });
+  }));
+
+  all("[data-view]").forEach((button) => (button.onclick = () => {
+    $("#login").hidden = button.dataset.view !== "login";
+    $("#main").hidden = button.dataset.view !== "main";
+  }));
+</script>
+</body>
+</html>

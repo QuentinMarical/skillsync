@@ -1,0 +1,59 @@
+
+  /* Direction : l'horaire de gare. Des départs à h00, h15, h30, h45, lisibles d'un coup d'œil. */
+  :root {
+    color-scheme: light dark;
+    --rail: #14366b; --signal: #ffcc00; --paper: #ffffff; --ink: #17202e;
+    --soft: #5b687c; --line: #d9dee7; --wash: #eef1f6;
+    --num: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif;
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --rail: #1b4486; --paper: #151b26; --ink: #e8ecf3; --soft: #9aa7bb; --line: #2b3546; --wash: #1d2533; }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 14px/1.45 var(--text); background: var(--paper); color: var(--ink); }
+  button, select { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--paper); border-radius: 4px; padding: 6px 12px; }
+  button:disabled { cursor: default; opacity: .5; }
+  :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+  header { display: flex; justify-content: space-between; padding: 8px 14px; font-size: 12px; color: var(--soft); border-bottom: 1px solid var(--line); }
+  .board { background: var(--rail); color: #fff; padding: 18px 20px 20px; }
+  .next { display: flex; align-items: baseline; gap: 12px; }
+  .next time { font: 600 64px/1 var(--num); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+  .next p { color: #c8d6ee; }
+  .hour { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); margin: 18px 0 16px; border-top: 3px solid #ffffff55; }
+  .hour div { position: relative; padding-top: 8px; font: 15px var(--num); color: #c8d6ee; }
+  .hour div::before { content: ""; position: absolute; left: 0; top: -8px; width: 3px; height: 13px; background: #fff; }
+  .hour div.is-next { color: var(--signal); }
+  .hour div.is-next::before { background: var(--signal); width: 7px; left: -2px; }
+  .now { position: absolute; top: -8px; width: 13px; height: 13px; margin-left: -6px; border-radius: 50%; background: var(--signal); border: 3px solid var(--rail); }
+  .go { width: 100%; padding: 11px; background: var(--signal); border-color: var(--signal); color: #17202e; font-weight: 600; }
+  .last { padding: 10px 20px; background: var(--wash); border-bottom: 1px solid var(--line); }
+  nav { display: flex; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 10px 14px 8px; background: none; color: var(--soft); }
+  nav button[aria-selected="true"] { border-color: var(--rail); color: var(--ink); font-weight: 600; }
+  section { padding: 12px 20px 18px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .row b { font-weight: 500; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .row small { color: var(--soft); }
+  input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--rail); }
+  .actions { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; gap: 8px; }
+  .primary { background: var(--rail); border-color: var(--rail); color: #fff; }
+  pre { margin-top: 12px; padding: 10px 12px; background: var(--wash); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 Consolas, monospace; }
+  .warn { margin-top: 10px; padding: 10px 12px; border: 1px solid #c99a00; background: #fff6cc; color: #3d3200; border-radius: 4px; }
+  .field { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 8px; padding: 9px 0; }
+  select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); }
+  .login { padding: 28px 20px 32px; text-align: center; }
+  .login h1 { font: 600 24px var(--num); margin-bottom: 8px; }
+  .code { font: 600 40px var(--num); letter-spacing: .08em; margin: 18px 0; }
+  .login .go { margin-bottom: 10px; }
+  [hidden] { display: none !important; }
+  header { gap: 12px; }
+  header span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .error { color: #b3261e; margin-top: 10px; }
+  .last.error { margin: 0; }
+  .login button:not(.go) { margin-top: 8px; }
+  ul { margin: 10px 0; padding: 0 0 0 18px; max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
+  pre { user-select: all; }
+  @media (prefers-color-scheme: dark) { .error { color: #ffb4ab; } }
+  .warn button { background: #fff; border-color: #c99a00; color: #17202e; }

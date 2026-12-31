@@ -1,11 +1,14 @@
-# SkillSync en Rust sous Windows : installe la version Rust et retire la version Python.
+# SkillSync sous Windows : installe l'application (fenêtre et icône) et retire la version Python.
 #   irm https://raw.githubusercontent.com/QuentinMarical/skillsync/main/install-rust.ps1 | iex
 # La configuration, l'état, le dépôt et les sauvegardes sont gardés. Python lui-même n'est pas désinstallé.
 # Options : SKILLSYNC_REPO, SKILLSYNC_MODE (both|push|pull), SKILLSYNC_GH_USER.
 # Pour les tests : SKILLSYNC_HOME, SKILLSYNC_SOURCE (dossier au lieu du téléchargement), SKILLSYNC_NO_TASK.
 & {
     $ErrorActionPreference = 'Stop'
-    $release = 'https://github.com/QuentinMarical/skillsync/releases/download/v2.0.0'
+    Set-StrictMode -Off  # une session stricte ne doit pas faire échouer les lectures d'un $config absent
+    $release = 'https://github.com/QuentinMarical/skillsync/releases/download/v2.1.0'
+    # Certificat autosigné qui signe les exécutables publiés (valable jusqu'en 2226).
+    $signer = 'EE370FAD18D6F52EE8C244762278146561D5D631'
 
     function Update-SessionPath {
         $all = @($env:Path, [Environment]::GetEnvironmentVariable('Path', 'Machine'),
@@ -56,7 +59,7 @@
 
         # Téléchargement et contrôle des empreintes avant de toucher à quoi que ce soit.
         New-Item -ItemType Directory -Force $temp | Out-Null
-        $files = 'skillsync.exe', 'skillsyncw.exe'
+        $files = 'skillsync.exe', 'skillsyncw.exe', 'skillsync-app.exe'
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         foreach ($name in $files + 'SHA256SUMS') {
             if ($env:SKILLSYNC_SOURCE) { Copy-Item (Join-Path $env:SKILLSYNC_SOURCE $name) "$temp\$name" }
@@ -66,10 +69,22 @@
         foreach ($name in $files) {
             $hash = (Get-FileHash "$temp\$name" -Algorithm SHA256).Hash
             if (-not ($sums -match "^$hash\s+\*?$([regex]::Escape($name))$")) { throw "$name : empreinte incorrecte, rien n'a été changé." }
+            $signature = Get-AuthenticodeSignature "$temp\$name"
+            if ($signature.Status -eq 'HashMismatch' -or $signature.SignerCertificate.Thumbprint -ne $signer) {
+                throw "$name : signature incorrecte, rien n'a été changé."
+            }
         }
 
-        # On garde l'intervalle de la tâche existante.
-        $interval = $null
+        # La fenêtre s'appuie sur WebView2, présent d'origine sous Windows 11.
+        $webview = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+        if (-not (Test-Path "HKLM:\SOFTWARE\WOW6432Node\$webview", "HKLM:\SOFTWARE\$webview", "HKCU:\Software\$webview" | Where-Object { $_ })) {
+            $ErrorActionPreference = 'Continue'
+            winget install --id Microsoft.EdgeWebView2Runtime --exact --source winget --silent --accept-package-agreements --accept-source-agreements | Out-Host
+            $ErrorActionPreference = 'Stop'
+        }
+
+        # On garde l'intervalle déjà réglé.
+        $interval = $config.interval
         if (-not $env:SKILLSYNC_NO_TASK) {
             $task = Get-ScheduledTask -TaskName SkillSync -ErrorAction SilentlyContinue
             $every = if ($task) { $task.Triggers[0].Repetition.Interval }
@@ -78,6 +93,13 @@
 
         $bin = Join-Path $dir 'bin'
         New-Item -ItemType Directory -Force $bin | Out-Null
+        # L'application ouverte verrouille son exécutable.
+        Get-Process skillsync-app -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$bin\skillsync-app.exe" } |
+            ForEach-Object { $_ | Stop-Process -Force; $_.WaitForExit(5000) | Out-Null }
+        # Une synchro en cours verrouille le sien : on la laisse finir avant de remplacer quoi que ce soit.
+        foreach ($process in @(Get-Process skillsync, skillsyncw -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$bin\") })) {
+            if (-not $process.WaitForExit(300000)) { throw "Une synchronisation est en cours. Relancez la commande dans quelques minutes." }
+        }
         foreach ($name in $files) { Copy-Item "$temp\$name" "$bin\$name" -Force }
 
         $options = @('--home', $dir, 'init')
@@ -102,8 +124,18 @@
                 [Environment]::SetEnvironmentVariable('Path', (@($user, $bin) | Where-Object { $_ }) -join ';', 'User')
                 $env:Path += ";$bin"
             }
+            # Menu Démarrer, et icône près de l'horloge à chaque ouverture de session.
+            $shell = New-Object -ComObject WScript.Shell
+            foreach ($entry in @{ Folder = 'Programs'; Arguments = '' }, @{ Folder = 'Startup'; Arguments = '--hidden' }) {
+                $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($entry.Folder)) 'SkillSync.lnk'))
+                $link.TargetPath = "$bin\skillsync-app.exe"
+                $link.Arguments = $entry.Arguments
+                $link.WorkingDirectory = $bin
+                $link.Save()
+            }
+            Start-Process "$bin\skillsync-app.exe"
         }
-        Write-Host "SkillSync (Rust) est en place. Synchroniser tout de suite : skillsync now" -ForegroundColor Green
+        Write-Host "SkillSync est en place (icône près de l'horloge). Synchroniser tout de suite : skillsync now" -ForegroundColor Green
     } catch {
         Write-Host "SkillSync : $($_.Exception.Message)" -ForegroundColor Red
         $global:LASTEXITCODE = 1

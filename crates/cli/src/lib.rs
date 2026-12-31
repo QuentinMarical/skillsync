@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use skillsync_core::{self as engine, files, serde_json, setup, Context, Options, Result};
+use skillsync_core::{self as engine, files, serde_json, setup, share, Context, Options, Result};
 
 #[derive(Parser)]
 #[command(
@@ -63,6 +63,11 @@ enum Command {
     Status,
     /// Réinstaller un skill supprimé depuis le dépôt (sans nom : liste les supprimés)
     Restore { name: Option<String> },
+    /// Obtenir les lignes `npx` pour donner un ou plusieurs skills à quelqu'un
+    Share {
+        #[arg(required = true)]
+        names: Vec<String>,
+    },
     /// Désactiver la synchro automatique (skills conservés)
     Uninstall,
 }
@@ -83,8 +88,7 @@ fn task_program() -> Result<PathBuf> {
 }
 
 fn execute(context: &Context, command: Command) -> Result<()> {
-    let config_path = context.home.join("config.json");
-    let stored = files::read_json(&config_path)?;
+    let stored = files::read_json(&context.home.join("config.json"))?;
     match command {
         Command::Uninstall => {
             setup::uninstall_task(setup::TASK_NAME)?;
@@ -98,40 +102,49 @@ fn execute(context: &Context, command: Command) -> Result<()> {
             allow_public,
             no_task,
         } => {
-            let mut config = stored.unwrap_or_else(|| serde_json::json!({}));
-            if let Some(user) = gh_user {
-                config["gh_user"] = user.into();
+            let program = task_program()?;
+            let repo = setup::init(
+                context,
+                setup::Init {
+                    repo,
+                    mode: match mode {
+                        ModeArg::Both => "both",
+                        ModeArg::Push => "push",
+                        ModeArg::Pull => "pull",
+                    },
+                    interval,
+                    gh_user,
+                    allow_public,
+                    task_program: (!no_task).then_some(program.as_path()),
+                },
+            )?;
+            context.log(&format!("terminé, dépôt : {repo}"));
+        }
+        Command::Share { names } => {
+            let config = stored.unwrap_or_else(|| serde_json::json!({}));
+            let lines = share::lines(&config, &names)?;
+            for line in &lines.lines {
+                say(line);
             }
-            let wanted = repo.or_else(|| config["repo"].as_str().map(String::from));
-            config["repo"] =
-                setup::resolve_repo(context, wanted.as_deref(), &config, allow_public)?.into();
-            config["mode"] = match mode {
-                ModeArg::Both => "both",
-                ModeArg::Push => "push",
-                ModeArg::Pull => "pull",
-            }
-            .into();
-            if config.get("roots").is_none() {
-                config["roots"] = setup::default_roots().into();
-            }
-            if config.get("lockfile").is_none() {
-                config["lockfile"] = setup::DEFAULT_LOCKFILE.into();
-            }
-            files::write_json(&config_path, &config)?;
-            {
-                let _lock = context.lock()?;
-                engine::sync(context, &config, Options::default())?;
-            }
-            if !no_task {
-                setup::install_task(setup::TASK_NAME, &task_program()?, &context.home, interval)?;
-                context.log(&format!(
-                    "synchro automatique activée : toutes les {interval} minutes"
+            if !lines.local.is_empty() {
+                let files = share::preview(&config, &lines.local)?;
+                say(&format!(
+                    "\nSans source publique : {}. Les partager rend ces fichiers visibles de tous \
+                     (vérifiez la licence du travail d'autrui) :",
+                    lines.local.join(", ")
                 ));
+                for file in files {
+                    say(&format!("  {file}"));
+                }
+                say("Publier ? Tapez oui pour confirmer :");
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if answer.trim().eq_ignore_ascii_case("oui") {
+                    say(&share::publish(context, &config, &lines.local)?);
+                } else {
+                    say("rien n'a été publié");
+                }
             }
-            context.log(&format!(
-                "terminé, dépôt : {}",
-                config["repo"].as_str().unwrap_or_default()
-            ));
         }
         command => {
             let Some(config) = stored else {
@@ -161,7 +174,7 @@ fn execute(context: &Context, command: Command) -> Result<()> {
                     }
                     return Ok(());
                 }
-                Command::Init { .. } | Command::Uninstall => return Ok(()),
+                Command::Init { .. } | Command::Share { .. } | Command::Uninstall => return Ok(()),
             };
             let changes = engine::sync(context, &config, options)?;
             if options.dry_run {

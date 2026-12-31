@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use crate::git::{self, run, which};
-use crate::{fail, Context, Result};
+use crate::{engine, fail, files, Context, Options, Result};
 
 pub const TASK_NAME: &str = "SkillSync";
 pub const DEFAULT_LOCKFILE: &str = "~/.agents/.skill-lock.json";
@@ -16,6 +16,62 @@ pub fn default_roots() -> Map<String, Value> {
     roots.insert("agents".into(), json!("~/.agents/skills"));
     roots.insert("codex".into(), json!("~/.codex/skills"));
     roots
+}
+
+pub struct Init<'a> {
+    pub repo: Option<String>,
+    pub mode: &'a str,
+    pub interval: u32,
+    pub gh_user: Option<String>,
+    pub allow_public: bool,
+    /// Programme à planifier ; `None` : pas de synchro automatique.
+    pub task_program: Option<&'a Path>,
+}
+
+/// Configure ce PC, synchronise une fois puis planifie.
+pub fn init(context: &Context, options: Init) -> Result<String> {
+    let path = context.home.join("config.json");
+    let mut config = files::read_json(&path)?.unwrap_or_else(|| json!({}));
+    if let Some(user) = options.gh_user {
+        config["gh_user"] = user.into();
+    }
+    let wanted = options
+        .repo
+        .or_else(|| config["repo"].as_str().map(String::from));
+    config["repo"] =
+        resolve_repo(context, wanted.as_deref(), &config, options.allow_public)?.into();
+    config["mode"] = options.mode.into();
+    config["interval"] = options.interval.into();
+    if config.get("roots").is_none() {
+        config["roots"] = default_roots().into();
+    }
+    if config.get("lockfile").is_none() {
+        config["lockfile"] = DEFAULT_LOCKFILE.into();
+    }
+    files::write_json(&path, &config)?;
+    {
+        let _lock = context.lock()?;
+        engine::sync(context, &config, Options::default())?;
+    }
+    if let Some(program) = options.task_program {
+        install_task(TASK_NAME, program, &context.home, options.interval)?;
+        context.log(&format!(
+            "synchro automatique activée : toutes les {} minutes",
+            options.interval
+        ));
+    }
+    Ok(config["repo"].as_str().unwrap_or_default().to_string())
+}
+
+/// La synchro automatique est-elle planifiée ?
+pub fn task_installed(task: &str) -> bool {
+    let found = if cfg!(windows) {
+        run("schtasks", &["/Query", "/TN", task], None, &[]).map(|o| o.success)
+    } else {
+        run("crontab", &["-l"], None, &[])
+            .map(|o| o.stdout.lines().any(|l| l.ends_with(&format!("# {task}"))))
+    };
+    found.unwrap_or(false)
 }
 
 /// La tâche planifiée peut garder un PATH antérieur à l'installation de git ou de gh.

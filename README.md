@@ -22,15 +22,19 @@
 
 ---
 
-## 🦀 Version Rust (Windows, ligne de commande)
+## 🦀 Application Windows (fenêtre et icône)
 
-Elle remplace la version Python sans rien perdre : configuration, état, dépôt et sauvegardes sont gardés. Plus besoin de Python ; Git et GitHub CLI restent nécessaires.
+Écrite en Rust, elle remplace la version Python sans rien perdre : configuration, état, dépôt et sauvegardes sont gardés. Git et GitHub CLI restent nécessaires, plus Python.
 
 ```powershell
 irm https://raw.githubusercontent.com/QuentinMarical/skillsync/main/install-rust.ps1 | iex
 ```
 
-Ensuite : `skillsync now` (synchroniser tout de suite), `skillsync status`, `skillsync restore`, `skillsync uninstall`. La fenêtre et l'icône ne sont pas encore disponibles ; Linux et macOS restent sur la version Python.
+- Une icône près de l'horloge ouvre la fenêtre : prochain passage, « Synchroniser maintenant », connexion GitHub, restauration, réglages.
+- **Partager** : cochez des skills, obtenez les lignes `npx skills add …` à coller. Un skill sans source publique n'est publié (dépôt public `skills-partage`) qu'après confirmation.
+- En terminal : `skillsync now`, `status`, `restore`, `share <noms>`, `uninstall`.
+
+Les exécutables sont signés avec un certificat autosigné (valable jusqu'en 2226) que l'installateur vérifie ; Windows ne le reconnaît pas comme éditeur de confiance. Linux et macOS restent sur la version Python.
 
 ## 🤔 Le problème
 
