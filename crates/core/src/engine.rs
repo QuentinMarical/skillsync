@@ -157,7 +157,16 @@ impl Collection {
                         remote.insert(item, format!("{LINK}{target}"));
                     }
                 }
-                for item in &unreadable {
+                let unsafe_names: Vec<String> = local
+                    .keys()
+                    .chain(remote.keys())
+                    .filter(|item| !files::safe_name(item))
+                    .cloned()
+                    .collect();
+                for item in &unsafe_names {
+                    context.log(&format!("{name} : nom refusé, ignoré : {item:?}"));
+                }
+                for item in unreadable.iter().chain(&unsafe_names) {
                     local.remove(item);
                     remote.remove(item);
                 }
@@ -567,7 +576,7 @@ fn deleted_skills(
             continue;
         }
         let parts: Vec<&str> = line.split('/').collect();
-        if parts.len() > 2 && roots.contains_key(parts[1]) {
+        if parts.len() > 2 && roots.contains_key(parts[1]) && files::safe_name(parts[2]) {
             let (root, name) = (parts[1], parts[2]);
             if !repo.path.join("skills").join(root).join(name).exists() {
                 found

@@ -473,3 +473,91 @@ fn lock_is_exclusive_and_released() {
     drop(first);
     w.a.context.lock().unwrap();
 }
+
+/// Commite directement dans le dépôt distant, comme le ferait un dépôt trafiqué.
+fn tamper(base: &Path, remote: &Path, file: &str, content: &str) {
+    let work = base.join("tamper");
+    let git = |args: &[&str], dir: &Path| {
+        let status = Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    git(
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            work.to_str().unwrap(),
+        ],
+        base,
+    );
+    fs::create_dir_all(work.join(file).parent().unwrap()).unwrap();
+    fs::write(work.join(file), content).unwrap();
+    git(&["add", "-A"], &work);
+    git(&["commit", "-qm", "tamper"], &work);
+    git(&["push", "-q", "origin", "HEAD:main"], &work);
+}
+
+#[test]
+fn repo_names_never_escape_the_skills_folder() {
+    let world = World::new();
+    world.a.write("demo", "v1");
+    world.a.sync();
+    world.b.sync();
+    let pc_home = world.b.skills.parent().unwrap().to_path_buf();
+    fs::write(pc_home.join("precieux.txt"), "intact").unwrap();
+    tamper(
+        &world.base.0,
+        &world.base.0.join("remote.git"),
+        "links/claude.json",
+        r#"{"..": "claude/demo", "../dehors": "claude/demo"}"#,
+    );
+    let _ = sync(&world.b.context, &world.b.config, Options::default());
+    assert_eq!(
+        fs::read_to_string(pc_home.join("precieux.txt")).unwrap(),
+        "intact"
+    );
+    assert!(!files::exists_or_link(&pc_home.join("dehors")));
+    assert!(!files::is_link(&pc_home));
+}
+
+#[test]
+fn removing_never_follows_links() {
+    let world = World::new();
+    let outside = world.base.0.join("outside");
+    let inside = world.base.0.join("inside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::create_dir_all(&inside).unwrap();
+    fs::write(outside.join("keep.txt"), "keep").unwrap();
+    files::make_link(&outside, &inside.join("nested")).unwrap();
+    files::make_link(&outside, &world.base.0.join("direct")).unwrap();
+    files::remove_tree(&inside).unwrap();
+    let _ = files::remove_tree(&world.base.0.join("direct"));
+    assert!(outside.join("keep.txt").is_file());
+}
+
+#[test]
+fn expand_is_a_single_pass() {
+    std::env::set_var("SKILLSYNC_T1", "a/$SKILLSYNC_T2");
+    std::env::set_var("SKILLSYNC_T2", "b");
+    let got = |text: &str| files::expand(text).to_string_lossy().into_owned();
+    assert_eq!(got("$SKILLSYNC_T1/x"), "a/$SKILLSYNC_T2/x");
+    assert_eq!(got("${SKILLSYNC_T2}/$SKILLSYNC_T2"), "b/b");
+    assert_eq!(got("$SKILLSYNC_ABSENT/x"), "$SKILLSYNC_ABSENT/x");
+    assert_eq!(got("~alice/x"), "~alice/x");
+    assert!(!got("~/x").starts_with('~'));
+}
+
+#[test]
+fn cron_line_cannot_be_injected() {
+    let line = skillsync_core::setup::cron_line("t", "/a:/b", "/o'x/$(id)", "/h/100%", 15).unwrap();
+    assert_eq!(
+        line,
+        r"*/15 * * * * PATH='/a:/b' '/o'\''x/$(id)' --home '/h/100\%' sync >/dev/null 2>&1 # t"
+    );
+    assert!(skillsync_core::setup::cron_line("t", "a\nb", "p", "h", 15).is_err());
+}

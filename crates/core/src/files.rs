@@ -27,17 +27,47 @@ pub fn user_home() -> PathBuf {
     std::env::var_os(key).map(PathBuf::from).unwrap_or_default()
 }
 
-/// `~`, `%VAR%` et `$VAR`, comme dans la configuration Python.
+/// `~`, `$VAR`, `${VAR}` (et `%VAR%` sous Windows), en une seule passe comme Python.
 pub fn expand(text: &str) -> PathBuf {
-    let mut out = match text.strip_prefix('~') {
-        Some(rest) => format!("{}{rest}", user_home().display()),
-        None => text.to_string(),
+    let home = user_home().display().to_string();
+    let (mut out, mut rest) = match text.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => (home, rest),
+        _ => (String::new(), text),
     };
-    for (key, value) in std::env::vars() {
-        out = out.replace(&format!("%{key}%"), &value);
-        out = out.replace(&format!("${{{key}}}"), &value);
+    while let Some(at) = rest.find(['$', '%']) {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + 1..];
+        // (nom de la variable, longueur consommée après le `$` ou le `%`)
+        let found = if rest[at..].starts_with('%') {
+            let end = tail.find('%').filter(|_| cfg!(windows));
+            end.map(|end| (&tail[..end], end + 1))
+        } else if let Some(braced) = tail.strip_prefix('{') {
+            braced.find('}').map(|end| (&braced[..end], end + 2))
+        } else {
+            let end = tail
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .unwrap_or(tail.len());
+            (end > 0).then(|| (&tail[..end], end))
+        };
+        match found.and_then(|(name, used)| Some((std::env::var(name).ok()?, used))) {
+            Some((value, used)) => {
+                out.push_str(&value);
+                rest = &tail[used..];
+            }
+            None => {
+                out.push_str(&rest[at..at + 1]);
+                rest = tail;
+            }
+        }
     }
+    out.push_str(rest);
     PathBuf::from(out)
+}
+
+/// Un nom venu du dépôt ne doit désigner qu'un élément à l'intérieur de sa racine.
+pub fn safe_name(name: &str) -> bool {
+    let windows = cfg!(windows) && (name.contains(':') || name.ends_with(['.', ' ']));
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']) && !windows
 }
 
 pub fn ignored_file(name: &str) -> bool {

@@ -143,13 +143,34 @@ pub fn install_task(task: &str, program: &Path, home: &Path, minutes: u32) -> Re
         Ok(())
     } else {
         let path = std::env::var("PATH").unwrap_or_default();
-        write_crontab(
-            task,
-            Some(format!(
-                "*/{minutes} * * * * PATH=\"{path}\" \"{program}\" --home \"{home}\" sync >/dev/null 2>&1 # {task}"
-            )),
-        )
+        let line = cron_line(task, &path, &program, &home, minutes)?;
+        write_crontab(task, Some(line))
     }
+}
+
+/// Ligne crontab : chaque valeur entre apostrophes, et `%` échappé (cron le lit comme une fin de ligne).
+pub fn cron_line(
+    task: &str,
+    path: &str,
+    program: &str,
+    home: &str,
+    minutes: u32,
+) -> Result<String> {
+    let quote = |text: &str| -> Result<String> {
+        if text.contains(['\n', '\r']) {
+            return fail("planification impossible : retour à la ligne dans un chemin");
+        }
+        Ok(format!(
+            "'{}'",
+            text.replace('\'', r"'\''").replace('%', r"\%")
+        ))
+    };
+    Ok(format!(
+        "*/{minutes} * * * * PATH={} {} --home {} sync >/dev/null 2>&1 # {task}",
+        quote(path)?,
+        quote(program)?,
+        quote(home)?
+    ))
 }
 
 fn write_crontab(task: &str, line: Option<String>) -> Result<()> {

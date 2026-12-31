@@ -69,6 +69,7 @@ pub fn run(
         }
         if started.elapsed() > TIMEOUT {
             let _ = child.kill();
+            let _ = child.wait();
             return fail(format!("{program} ne répond pas, abandon"));
         }
         std::thread::sleep(Duration::from_millis(15));
