@@ -205,6 +205,21 @@ class SyncTest(unittest.TestCase):
         self.b.sync()
         self.assertEqual(self.b.read("demo"), "v2")
 
+    def test_restore_deleted_skill_from_repo(self):
+        self.a.write("demo", "précieux\r\n")
+        self.a.write("demo", "x", "refs/notes.md")
+        self.both()
+        self.a.delete("demo")
+        self.both()
+        os.environ["SKILLSYNC_HOME"] = str(self.b.home / ".skillsync")
+        self.assertEqual(skillsync.restore(self.b.config, None), ["demo"])
+        skillsync.restore(self.b.config, "demo")
+        self.b.sync()
+        self.a.sync()
+        for pc in (self.a, self.b):
+            self.assertEqual(pc.read("demo"), "précieux\r\n")
+            self.assertEqual(pc.read("demo", "refs/notes.md"), "x")
+
     def test_changing_repo_never_deletes(self):
         self.a.write("demo")
         self.a.sync()
@@ -213,6 +228,17 @@ class SyncTest(unittest.TestCase):
         self.a.config["repo"] = str(other)
         self.a.sync()
         self.assertEqual(self.a.read("demo"), "v1")
+
+    def test_lockfile_conflict_is_backed_up(self):
+        def lock(value):
+            return json.dumps({"version": 3, "skills": {"demo": {"skillFolderHash": value}}})
+
+        self.a.lock.write_text(lock("de A"))
+        self.a.sync()
+        self.b.lock.write_text(lock("de B"))
+        self.assertIn(("lockfile", "demo", "conflict"), self.b.sync())
+        saved = list((self.b.home / ".skillsync" / "backups").rglob("lock.json"))
+        self.assertEqual([p.read_text() for p in saved], [lock("de B")])
 
     def test_lockfile_entries_follow(self):
         entry = {"source": "x/y", "skillFolderHash": "1", "updatedAt": "hier"}
@@ -250,6 +276,19 @@ class LinkTest(unittest.TestCase):
         self.a.sync()
         self.assertTrue(skillsync.is_link(self.a.skills / "demo"))
         self.assertEqual(self.a.read("demo"), "v2")
+
+    def test_restore_brings_back_link_and_target(self):
+        self.install_linked()
+        self.both()
+        skillsync.remove_skill(self.a.skills / "demo")
+        shutil.rmtree(self.a.agents / "demo")
+        self.both()
+        os.environ["SKILLSYNC_HOME"] = str(self.a.home / ".skillsync")
+        skillsync.restore(self.a.config, "demo")
+        self.a.sync()
+        self.b.sync()
+        self.assertTrue(skillsync.is_link(self.b.skills / "demo"))
+        self.assertEqual(self.b.read("demo"), "v1")
 
     def test_uninstall_removes_link_and_target(self):
         self.install_linked()

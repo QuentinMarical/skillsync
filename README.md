@@ -134,6 +134,8 @@ Le programme est installé dans `~/.skillsync/skillsync.py`.
 | `python ~/.skillsync/skillsync.py sync --allow-mass-delete` | confirme une grosse désinstallation |
 | `python ~/.skillsync/skillsync.py init --mode pull` | change le mode |
 | `python ~/.skillsync/skillsync.py init --interval 5` | change la fréquence (1 à 59 min) |
+| `python ~/.skillsync/skillsync.py restore` | liste les skills supprimés encore récupérables |
+| `python ~/.skillsync/skillsync.py restore nom-du-skill` | le réinstalle depuis le dépôt, puis partout |
 | `python ~/.skillsync/skillsync.py uninstall` | arrête la synchro, garde les skills |
 
 **Plusieurs comptes GitHub sur le même PC ?** Ajoutez `--gh-user VotreCompte` (ou `$env:SKILLSYNC_GH_USER`).
@@ -220,7 +222,9 @@ Dans `~/.skillsync/skillsync.log`. Et l'historique du dépôt de données dit qu
 <details>
 <summary><b>Comment récupérer un skill supprimé par erreur ?</b></summary>
 
-Recopiez-le depuis `~/.skillsync/backups/`, ou depuis l'historique Git du dépôt de données. Il sera resynchronisé partout.
+Lancez `restore nom-du-skill` : il revient depuis l'historique du dépôt de données, même s'il a disparu d'Internet, puis se resynchronise partout. `restore` sans nom donne la liste.
+
+L'entrée `npx skills` n'est volontairement pas restaurée : le skill récupéré devient une copie autonome, qu'aucune mise à jour venue de sa source ne viendra retirer.
 
 </details>
 
