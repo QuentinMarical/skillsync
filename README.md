@@ -38,7 +38,9 @@ Et ça marche aussi de B vers A, et avec autant de PC que vous voulez.
 
 ## 🚀 Démarrage en 2 minutes
 
-**Prérequis sur chaque PC** : [Git](https://git-scm.com), [Python 3.9+](https://www.python.org) et [GitHub CLI](https://cli.github.com), connecté une fois avec `gh auth login`. C'est la seule étape manuelle.
+**Aucun prérequis à préparer** : l'installateur ajoute lui-même [Git](https://git-scm.com), [Python](https://www.python.org) et [GitHub CLI](https://cli.github.com) s'ils manquent, puis ouvre la connexion à GitHub. Cette connexion est la seule étape manuelle.
+
+Il passe par `winget` sous Windows (et accepte pour vous les conditions des paquets), par `apt`, `dnf`, `pacman` ou `brew` ailleurs. Windows peut demander une confirmation d'administrateur, et Linux votre mot de passe `sudo`.
 
 ### 1. Sur le PC A (celui qui a déjà vos skills)
 
@@ -54,7 +56,7 @@ irm https://raw.githubusercontent.com/QuentinMarical/skillsync/main/install.ps1 
 curl -fsSL https://raw.githubusercontent.com/QuentinMarical/skillsync/main/install.sh | sh
 ```
 
-SkillSync crée le dépôt **privé** `skillsync-data` sur votre compte, y envoie vos skills et planifie la synchro toutes les 15 minutes.
+SkillSync crée le dépôt **privé** `skillsync-data` sur votre compte, y envoie vos skills et planifie la synchro tous les quarts d'heure à heure fixe : 15h00, 15h15, 15h30, 15h45…
 
 ### 2. Sur le PC B
 
@@ -132,6 +134,8 @@ Le programme est installé dans `~/.skillsync/skillsync.py`.
 | `python ~/.skillsync/skillsync.py sync --allow-mass-delete` | confirme une grosse désinstallation |
 | `python ~/.skillsync/skillsync.py init --mode pull` | change le mode |
 | `python ~/.skillsync/skillsync.py init --interval 5` | change la fréquence (1 à 59 min) |
+| `python ~/.skillsync/skillsync.py restore` | liste les skills supprimés encore récupérables |
+| `python ~/.skillsync/skillsync.py restore nom-du-skill` | le réinstalle depuis le dépôt, puis partout |
 | `python ~/.skillsync/skillsync.py uninstall` | arrête la synchro, garde les skills |
 
 **Plusieurs comptes GitHub sur le même PC ?** Ajoutez `--gh-user VotreCompte` (ou `$env:SKILLSYNC_GH_USER`).
@@ -174,6 +178,13 @@ Ne quittent **jamais** votre machine : `.env`, `.env.*` (sauf `.example`, `.samp
 ## ❓ FAQ
 
 <details>
+<summary><b>L'installation échoue, que faire ?</b></summary>
+
+Relancez la même commande : elle reprend où elle en était. Si un programme « reste introuvable » juste après son installation, fermez puis rouvrez le terminal. Sans `winget`, installez « Programme d'installation d'application » depuis le Microsoft Store.
+
+</details>
+
+<details>
 <summary><b>Et les plugins Claude ?</b></summary>
 
 Ils ne sont pas synchronisés. SkillSync s'occupe des skills posés dans des dossiers. Les plugins ont leur propre mécanisme d'installation.
@@ -211,14 +222,16 @@ Dans `~/.skillsync/skillsync.log`. Et l'historique du dépôt de données dit qu
 <details>
 <summary><b>Comment récupérer un skill supprimé par erreur ?</b></summary>
 
-Recopiez-le depuis `~/.skillsync/backups/`, ou depuis l'historique Git du dépôt de données. Il sera resynchronisé partout.
+Lancez `restore nom-du-skill` : il revient depuis l'historique du dépôt de données, même s'il a disparu d'Internet, puis se resynchronise partout. `restore` sans nom donne la liste.
+
+L'entrée `npx skills` n'est volontairement pas restaurée : le skill récupéré devient une copie autonome, qu'aucune mise à jour venue de sa source ne viendra retirer.
 
 </details>
 
 <details>
 <summary><b>La synchro est-elle instantanée ?</b></summary>
 
-Non : comptez jusqu'à 15 minutes, et le PC doit être allumé et connecté. `sync` force le passage.
+Non. Chaque PC passe à heure fixe (h00, h15, h30, h45). Comme ils passent en même temps, un changement envoyé à 15h00 est généralement reçu par les autres à 15h15 : comptez jusqu'à 30 minutes. Les PC doivent être allumés et connectés ; un passage manqué est rattrapé sous Windows, pas avec `cron`. `sync` force le passage.
 
 </details>
 

@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 DEFAULT_ROOTS = {
     "claude": "~/.claude/skills",
@@ -220,6 +220,23 @@ def prune_backups(days: int = 30) -> None:
 
 # --------------------------------------------------------------------------- git
 
+def refresh_path() -> None:
+    """La tâche planifiée peut garder un PATH antérieur à l'installation de git ou de gh."""
+    if os.name != "nt" or (shutil.which("git") and shutil.which("gh")):
+        return
+    import winreg
+    parts = [os.environ.get("PATH", "")]
+    for hive, key in ((winreg.HKEY_LOCAL_MACHINE,
+                       r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                      (winreg.HKEY_CURRENT_USER, "Environment")):
+        try:
+            with winreg.OpenKey(hive, key) as handle:
+                parts.append(os.path.expandvars(winreg.QueryValueEx(handle, "Path")[0]))
+        except OSError:
+            pass
+    os.environ["PATH"] = os.pathsep.join(parts)
+
+
 def git_env(config: dict) -> dict:
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     user = config.get("gh_user")
@@ -255,7 +272,10 @@ class Repo:
         self.env = git_env(config)
         self.options = ["-c", "core.longpaths=true", "-c", "core.autocrlf=false",
                         "-c", "commit.gpgsign=false"]
-        if config.get("gh_user"):
+        # Sur un PC neuf, git ne sait pas encore s'authentifier : on passe par GitHub CLI,
+        # pour ce lancement seulement, sans toucher à la configuration git de la machine.
+        if config.get("gh_user") or (self.url.startswith("https://github.com/")
+                                     and shutil.which("gh")):
             self.options += ["-c", "credential.helper=",
                              "-c", "credential.helper=!gh auth git-credential"]
 
@@ -438,6 +458,10 @@ class LockFile(Collection):
         write_json(self.store, self.remote)
 
     def pull(self, item: str, remote: dict, stamp: str) -> None:
+        saved = home_dir() / "backups" / stamp / self.name / self.path.name
+        if self.path.is_file() and not saved.exists():  # une copie par synchro, avant tout écrasement
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.path, saved)
         document = read_json(self.path, {"version": 3, "skills": {}, "dismissed": {}})
         if item in self.remote:
             document.setdefault("skills", {})[item] = self.remote[item]
@@ -563,6 +587,56 @@ def sync(config: dict, dry_run: bool = False, allow_mass_delete: bool = False) -
     return changes
 
 
+# --------------------------------------------------------------------------- restauration
+
+def deleted_skills(repo: Repo, roots: dict[str, Path]) -> dict[str, dict[str, str]]:
+    """{skill : {racine : commit qui le contenait encore}} pour les skills retirés du dépôt."""
+    found: dict[str, dict[str, str]] = {}
+    if repo.git("rev-parse", "--verify", "--quiet", "HEAD", check=False).returncode:
+        return found
+    listing = repo.git("-c", "core.quotepath=false", "log", "--diff-filter=D", "--no-renames",
+                       "--name-only", "--format=commit %H", "--", "skills").stdout
+    commit = ""
+    for line in listing.splitlines():
+        if line.startswith("commit "):
+            commit = line.split()[1]
+            continue
+        parts = line.split("/")
+        if len(parts) > 2 and parts[1] in roots:
+            _, root, name = parts[:3]
+            if not (repo.path / "skills" / root / name).exists():
+                found.setdefault(name, {}).setdefault(root, commit + "^")  # le plus récent gagne
+    return found
+
+
+def restore(config: dict, name: str | None) -> list[str]:
+    """Sans nom : liste les skills supprimés. Avec : les réinstalle depuis l'historique du dépôt."""
+    repo = Repo(config)
+    repo.refresh()
+    roots = {key: expand(path) for key, path in config.get("roots", DEFAULT_ROOTS).items()}
+    deleted = deleted_skills(repo, roots)
+    if name is None:
+        return sorted(deleted)
+    if name not in deleted:
+        raise SyncError(f"aucun skill supprimé nommé « {name} » (voir `restore` sans nom)")
+    for root, commit in deleted[name].items():
+        if os.path.lexists(roots[root] / name):
+            log.info("%s/%s existe déjà ici, laissé tel quel", root, name)
+            continue
+        repo.git("checkout", "--quiet", commit, "--", f"skills/{root}/{name}")
+        mirror(repo.path / "skills" / root / name, roots[root] / name)
+        log.info("%s/%s : réinstallé depuis la copie du dépôt", root, name)
+    # Les liens qui visaient ce skill depuis une autre racine sont recréés.
+    for root, folder in roots.items():
+        for target_root in deleted[name]:
+            history = repo.git("log", "--format=%H", "-S", f"{target_root}/{name}", "--",
+                               f"links/{root}.json", check=False).stdout.split()
+            if history and not os.path.lexists(folder / name):
+                make_link(roots[target_root] / name, folder / name)
+                log.info("%s/%s : lien recréé", root, name)
+    return [name]
+
+
 # --------------------------------------------------------------------------- installation
 
 def gh_json(args: list[str], config: dict):
@@ -614,7 +688,8 @@ def install_task(minutes: int) -> None:
             "$ErrorActionPreference='Stop';"
             f"$a=New-ScheduledTaskAction -Execute {quote(python_for_task())} "
             f"-Argument {quote(arguments)};"
-            "$t=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) "
+            # Départ à minuit : les passages tombent à heure fixe (15h00, 15h15, 15h30...).
+            "$t=New-ScheduledTaskTrigger -Once -At (Get-Date).Date "
             f"-RepetitionInterval (New-TimeSpan -Minutes {minutes});"
             "$s=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries "
             "-DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew;"
@@ -678,6 +753,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_sync.add_argument("--allow-mass-delete", action="store_true")
 
     commands.add_parser("status", help="voir ce qui serait synchronisé")
+    back = commands.add_parser("restore", help="réinstaller un skill supprimé depuis le dépôt")
+    back.add_argument("name", nargs="?", help="nom du skill (sans nom : liste les supprimés)")
     commands.add_parser("uninstall", help="désactiver la synchro automatique (skills conservés)")
     return parser
 
@@ -690,6 +767,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.home:
         os.environ["SKILLSYNC_HOME"] = str(Path(args.home).resolve())
     setup_logging()
+    refresh_path()
     config_path = home_dir() / "config.json"
     try:
         if args.command == "uninstall":
@@ -712,12 +790,23 @@ def main(argv: list[str] | None = None) -> int:
                 sync(config)
             if not args.no_task:
                 install_task(args.interval)
-                log.info("synchro automatique activée : toutes les %d minutes", args.interval)
+                minutes = ", ".join(f"h{m:02d}" for m in range(0, 60, args.interval))
+                when = f" (à {minutes})" if 60 % args.interval == 0 and args.interval >= 5 else ""
+                log.info("synchro automatique activée : toutes les %d minutes%s",
+                         args.interval, when)
             log.info("terminé, dépôt : %s", config["repo"])
             return 0
         config = read_json(config_path, None)
         if config is None:
             raise SyncError("pas encore configuré : lancez `skillsync.py init`")
+        if args.command == "restore":
+            with single_instance():
+                names = restore(config, args.name)
+                if args.name is None:
+                    print("\n".join(names) if names else "aucun skill supprimé à restaurer")
+                else:
+                    sync(config)  # renvoie le skill vers les autres PC
+            return 0
         dry = args.command == "status" or args.dry_run
         with single_instance():
             changes = sync(config, dry_run=dry,
