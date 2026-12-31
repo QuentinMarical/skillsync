@@ -283,8 +283,12 @@ class Repo:
         if not attributes.exists():
             attributes.write_text("* -text\n", encoding="utf-8")  # octets identiques partout
 
-    def publish(self, message: str) -> bool:
+    def publish(self, message: str, changed: bool) -> bool:
         """Commit et push. False si un autre PC a poussé entre-temps."""
+        if changed:
+            # copy2 garde la date d'origine : à taille et date égales, git croirait le fichier
+            # intact. On vide l'index pour qu'il relise réellement les contenus.
+            self.git("rm", "-r", "--quiet", "--cached", "--ignore-unmatch", ".")
         self.git("add", "--all", "--force")
         if self.git("status", "--porcelain").stdout.strip():
             self.git("commit", "--quiet", "-m", message)
@@ -519,7 +523,8 @@ def sync(config: dict, dry_run: bool = False, allow_mass_delete: bool = False) -
                 if action == "push":
                     collection.push(item, local)
         pushed = sum(1 for *_, action in changes if action == "push")
-        if repo.publish(f"sync {socket.gethostname()} : {pushed} changement(s)"):
+        if repo.publish(f"sync {socket.gethostname()} : {pushed} changement(s)",
+                        changed=pushed > 0):
             break
         log.info("un autre PC a poussé en même temps, nouvel essai")
     else:

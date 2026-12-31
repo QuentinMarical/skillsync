@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -190,6 +191,19 @@ class SyncTest(unittest.TestCase):
             missing.rmdir()
         self.both()
         self.assertEqual(self.b.read("demo"), "v1")
+
+    def test_same_size_and_date_is_still_sent(self):
+        self.a.write("demo", "v1")
+        self.a.sync()
+        time.sleep(1.1)
+        self.a.sync()  # git mémorise la date du fichier de sa copie de travail
+        stored = self.a.home / ".skillsync" / "repo" / "skills" / "claude" / "demo" / "SKILL.md"
+        date = stored.stat().st_mtime_ns
+        self.a.write("demo", "v2")
+        os.utime(self.a.skills / "demo" / "SKILL.md", ns=(date, date))
+        self.a.sync()
+        self.b.sync()
+        self.assertEqual(self.b.read("demo"), "v2")
 
     def test_changing_repo_never_deletes(self):
         self.a.write("demo")
