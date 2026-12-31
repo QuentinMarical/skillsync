@@ -38,7 +38,9 @@ Et ça marche aussi de B vers A, et avec autant de PC que vous voulez.
 
 ## 🚀 Démarrage en 2 minutes
 
-**Prérequis sur chaque PC** : [Git](https://git-scm.com), [Python 3.9+](https://www.python.org) et [GitHub CLI](https://cli.github.com), connecté une fois avec `gh auth login`. C'est la seule étape manuelle.
+**Aucun prérequis à préparer** : l'installateur ajoute lui-même [Git](https://git-scm.com), [Python](https://www.python.org) et [GitHub CLI](https://cli.github.com) s'ils manquent, puis ouvre la connexion à GitHub. Cette connexion est la seule étape manuelle.
+
+Il passe par `winget` sous Windows (et accepte pour vous les conditions des paquets), par `apt`, `dnf`, `pacman` ou `brew` ailleurs. Windows peut demander une confirmation d'administrateur, et Linux votre mot de passe `sudo`.
 
 ### 1. Sur le PC A (celui qui a déjà vos skills)
 
@@ -172,6 +174,13 @@ Un skill, ce sont des instructions et parfois des scripts que votre agent exécu
 Ne quittent **jamais** votre machine : `.env`, `.env.*` (sauf `.example`, `.sample`, `.template`), `*.pem`, `*.key`, `node_modules/`, `.venv/`, `__pycache__/`, `.git/`. Ce filtre porte sur les noms de fichiers : un jeton écrit en dur dans un `SKILL.md` serait bien envoyé.
 
 ## ❓ FAQ
+
+<details>
+<summary><b>L'installation échoue, que faire ?</b></summary>
+
+Relancez la même commande : elle reprend où elle en était. Si un programme « reste introuvable » juste après son installation, fermez puis rouvrez le terminal. Sans `winget`, installez « Programme d'installation d'application » depuis le Microsoft Store.
+
+</details>
 
 <details>
 <summary><b>Et les plugins Claude ?</b></summary>

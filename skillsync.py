@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 DEFAULT_ROOTS = {
     "claude": "~/.claude/skills",
@@ -220,6 +220,23 @@ def prune_backups(days: int = 30) -> None:
 
 # --------------------------------------------------------------------------- git
 
+def refresh_path() -> None:
+    """La tâche planifiée peut garder un PATH antérieur à l'installation de git ou de gh."""
+    if os.name != "nt" or (shutil.which("git") and shutil.which("gh")):
+        return
+    import winreg
+    parts = [os.environ.get("PATH", "")]
+    for hive, key in ((winreg.HKEY_LOCAL_MACHINE,
+                       r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                      (winreg.HKEY_CURRENT_USER, "Environment")):
+        try:
+            with winreg.OpenKey(hive, key) as handle:
+                parts.append(os.path.expandvars(winreg.QueryValueEx(handle, "Path")[0]))
+        except OSError:
+            pass
+    os.environ["PATH"] = os.pathsep.join(parts)
+
+
 def git_env(config: dict) -> dict:
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     user = config.get("gh_user")
@@ -255,7 +272,10 @@ class Repo:
         self.env = git_env(config)
         self.options = ["-c", "core.longpaths=true", "-c", "core.autocrlf=false",
                         "-c", "commit.gpgsign=false"]
-        if config.get("gh_user"):
+        # Sur un PC neuf, git ne sait pas encore s'authentifier : on passe par GitHub CLI,
+        # pour ce lancement seulement, sans toucher à la configuration git de la machine.
+        if config.get("gh_user") or (self.url.startswith("https://github.com/")
+                                     and shutil.which("gh")):
             self.options += ["-c", "credential.helper=",
                              "-c", "credential.helper=!gh auth git-credential"]
 
@@ -690,6 +710,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.home:
         os.environ["SKILLSYNC_HOME"] = str(Path(args.home).resolve())
     setup_logging()
+    refresh_path()
     config_path = home_dir() / "config.json"
     try:
         if args.command == "uninstall":
