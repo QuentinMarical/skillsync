@@ -22,6 +22,16 @@
 
 ---
 
+## 🦀 Version Rust (Windows, ligne de commande)
+
+Elle remplace la version Python sans rien perdre : configuration, état, dépôt et sauvegardes sont gardés. Plus besoin de Python ; Git et GitHub CLI restent nécessaires.
+
+```powershell
+irm https://raw.githubusercontent.com/QuentinMarical/skillsync/main/install-rust.ps1 | iex
+```
+
+Ensuite : `skillsync now` (synchroniser tout de suite), `skillsync status`, `skillsync restore`, `skillsync uninstall`. La fenêtre et l'icône ne sont pas encore disponibles ; Linux et macOS restent sur la version Python.
+
 ## 🤔 Le problème
 
 Vous installez un skill génial sur le PC du bureau. Le soir, sur le portable : il n'y est pas. Trois semaines plus tard, les deux machines ont chacune leur collection, leurs versions, et un skill supprimé ici traîne encore là-bas.
