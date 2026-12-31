@@ -40,8 +40,8 @@ class PC:
 
 class SyncTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.base = Path(self.tmp.name)
+        self.tmp = tempfile.mkdtemp()
+        self.base = Path(self.tmp)
         self.remote = self.base / "remote.git"
         subprocess.run(["git", "init", "--bare", "--quiet", "-b", "main", str(self.remote)],
                        check=True)
@@ -50,7 +50,7 @@ class SyncTest(unittest.TestCase):
 
     def tearDown(self):
         os.environ.pop("SKILLSYNC_HOME", None)
-        self.tmp.cleanup()
+        shutil.rmtree(skillsync.long_path(self.tmp), onerror=skillsync.force_remove)
 
     def both(self):
         self.a.sync()
