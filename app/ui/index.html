@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillSync</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><span>SkillSync</span><span id="repo"></span></header>
+
+<div id="login" class="login" hidden>
+  <h1>Connexion à GitHub</h1>
+  <p>Connectez votre compte : vos skills iront dans un dépôt privé.</p>
+  <p class="code" id="code" hidden></p>
+  <button class="go" id="connect">Se connecter à GitHub</button>
+  <button id="copy-code" hidden>Copier le code</button>
+  <p class="error" id="login-error" role="alert"></p>
+</div>
+
+<div id="main" hidden>
+  <div class="board">
+    <div class="next"><time id="at">--:--</time><p id="in"></p></div>
+    <div class="hour" id="hour" aria-label="Passages de l'heure en cours"></div>
+    <button class="go" id="sync">Synchroniser maintenant</button>
+  </div>
+  <p class="last" id="last" role="status"></p>
+
+  <nav role="tablist">
+    <button role="tab" data-tab="list" aria-selected="true">Skills</button>
+    <button role="tab" data-tab="deleted" aria-selected="false">Supprimés</button>
+    <button role="tab" data-tab="settings" aria-selected="false">Réglages</button>
+  </nav>
+
+  <section id="list">
+    <div id="skills"></div>
+    <div class="actions"><small id="count"></small><button class="primary" id="share" disabled>Partager</button></div>
+    <div id="result"></div>
+  </section>
+
+  <section id="deleted" hidden>
+    <div id="removed"></div>
+    <p><small>La copie vient de l'historique de votre dépôt, même si la source a disparu d'Internet.</small></p>
+  </section>
+
+  <section id="settings" hidden>
+    <label class="field">Synchro automatique <input type="checkbox" id="enabled"></label>
+    <label class="field">Toutes les <select id="interval"><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label>
+    <label class="field">Sens <select id="mode"><option value="both">Envoie et reçoit</option><option value="push">Envoie seulement</option><option value="pull">Reçoit seulement</option></select></label>
+  </section>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

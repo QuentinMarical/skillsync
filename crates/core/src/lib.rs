@@ -4,6 +4,7 @@ mod engine;
 pub mod files;
 pub mod git;
 pub mod setup;
+pub mod share;
 
 use std::fmt;
 use std::fs;

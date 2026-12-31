@@ -44,6 +44,8 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo build
+      - if: runner.os == 'Windows'
+        run: cargo clippy -p skillsync-app -- -D warnings
       - if: runner.os != 'Windows'
         run: python tests/cross_compat.py target/debug/skillsync
       - if: runner.os == 'Windows'
