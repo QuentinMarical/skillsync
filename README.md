@@ -56,7 +56,7 @@ irm https://raw.githubusercontent.com/QuentinMarical/skillsync/main/install.ps1 
 curl -fsSL https://raw.githubusercontent.com/QuentinMarical/skillsync/main/install.sh | sh
 ```
 
-SkillSync crée le dépôt **privé** `skillsync-data` sur votre compte, y envoie vos skills et planifie la synchro toutes les 15 minutes.
+SkillSync crée le dépôt **privé** `skillsync-data` sur votre compte, y envoie vos skills et planifie la synchro tous les quarts d'heure à heure fixe : 15h00, 15h15, 15h30, 15h45…
 
 ### 2. Sur le PC B
 
@@ -231,7 +231,7 @@ L'entrée `npx skills` n'est volontairement pas restaurée : le skill récupér�
 <details>
 <summary><b>La synchro est-elle instantanée ?</b></summary>
 
-Non : comptez jusqu'à 15 minutes, et le PC doit être allumé et connecté. `sync` force le passage.
+Non. Chaque PC passe à heure fixe (h00, h15, h30, h45). Comme ils passent en même temps, un changement envoyé à 15h00 est généralement reçu par les autres à 15h15 : comptez jusqu'à 30 minutes. Les PC doivent être allumés et connectés ; un passage manqué est rattrapé sous Windows, pas avec `cron`. `sync` force le passage.
 
 </details>
 

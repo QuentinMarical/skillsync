@@ -688,7 +688,8 @@ def install_task(minutes: int) -> None:
             "$ErrorActionPreference='Stop';"
             f"$a=New-ScheduledTaskAction -Execute {quote(python_for_task())} "
             f"-Argument {quote(arguments)};"
-            "$t=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) "
+            # Départ à minuit : les passages tombent à heure fixe (15h00, 15h15, 15h30...).
+            "$t=New-ScheduledTaskTrigger -Once -At (Get-Date).Date "
             f"-RepetitionInterval (New-TimeSpan -Minutes {minutes});"
             "$s=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries "
             "-DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew;"
@@ -789,7 +790,10 @@ def main(argv: list[str] | None = None) -> int:
                 sync(config)
             if not args.no_task:
                 install_task(args.interval)
-                log.info("synchro automatique activée : toutes les %d minutes", args.interval)
+                minutes = ", ".join(f"h{m:02d}" for m in range(0, 60, args.interval))
+                when = f" (à {minutes})" if 60 % args.interval == 0 and args.interval >= 5 else ""
+                log.info("synchro automatique activée : toutes les %d minutes%s",
+                         args.interval, when)
             log.info("terminé, dépôt : %s", config["repo"])
             return 0
         config = read_json(config_path, None)
