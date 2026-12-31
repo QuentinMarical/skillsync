@@ -38,6 +38,14 @@ class PC:
         shutil.rmtree(self.skills / skill)
 
 
+def link(target: Path, path: Path):
+    try:
+        os.symlink(target, path, target_is_directory=True)
+    except OSError:  # Windows sans mode développeur
+        import _winapi
+        _winapi.CreateJunction(str(target), str(path))
+
+
 class SyncTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -200,6 +208,60 @@ class SyncTest(unittest.TestCase):
         self.a.lock.write_text(json.dumps({"version": 3, "skills": {}}))
         self.both()
         self.assertEqual(json.loads(self.b.lock.read_text())["skills"], {})
+
+
+class LinkTest(unittest.TestCase):
+    """npx skills : le skill vit dans agents/, claude/ n'est qu'un lien vers lui (issue 1)."""
+
+    setUp = SyncTest.setUp
+    tearDown = SyncTest.tearDown
+    both = SyncTest.both
+
+    def install_linked(self, content="v1"):
+        for pc in (self.a, self.b):
+            pc.agents = pc.home / "agents"
+            pc.config["roots"]["agents"] = str(pc.agents)
+        (self.a.agents / "demo").mkdir(parents=True)
+        (self.a.agents / "demo" / "SKILL.md").write_text(content)
+        link(self.a.agents / "demo", self.a.skills / "demo")
+
+    def test_link_is_recreated_and_follows_updates(self):
+        self.install_linked()
+        self.both()
+        self.assertTrue(skillsync.is_link(self.b.skills / "demo"))
+        (self.b.agents / "demo" / "SKILL.md").write_text("v2")
+        self.assertEqual(self.b.read("demo"), "v2")
+        self.both()
+        self.b.sync()
+        self.a.sync()
+        self.assertTrue(skillsync.is_link(self.a.skills / "demo"))
+        self.assertEqual(self.a.read("demo"), "v2")
+
+    def test_uninstall_removes_link_and_target(self):
+        self.install_linked()
+        self.both()
+        skillsync.remove_skill(self.a.skills / "demo")
+        shutil.rmtree(self.a.agents / "demo")
+        self.both()
+        self.assertFalse(os.path.lexists(self.b.skills / "demo"))
+        self.assertFalse((self.b.agents / "demo").exists())
+
+    def test_existing_copy_is_replaced_by_link(self):
+        self.install_linked()
+        self.b.write("demo", "vieille copie")
+        self.both()
+        self.assertTrue(skillsync.is_link(self.b.skills / "demo"))
+        self.assertEqual(self.b.read("demo"), "v1")
+
+    def test_link_replaced_by_real_folder_keeps_target(self):
+        self.install_linked()
+        self.both()
+        skillsync.remove_skill(self.a.skills / "demo")
+        self.a.write("demo", "autonome")
+        self.both()
+        self.assertFalse(skillsync.is_link(self.b.skills / "demo"))
+        self.assertEqual(self.b.read("demo"), "autonome")
+        self.assertEqual((self.b.agents / "demo" / "SKILL.md").read_text(), "v1")
 
 
 if __name__ == "__main__":

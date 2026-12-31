@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 DEFAULT_ROOTS = {
     "claude": "~/.claude/skills",
@@ -35,6 +35,8 @@ SHARED_ENV_FILES = {".env.example", ".env.sample", ".env.template"}
 MODES = ("both", "push", "pull")
 TASK_NAME = "SkillSync"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+LINK = "link:"  # empreinte d'un lien entre racines : "link:<racine>/<skill>"
 
 log = logging.getLogger("skillsync")
 
@@ -113,7 +115,7 @@ def digest(skill: Path) -> str | None:
     return total.hexdigest()
 
 
-def scan(root: Path) -> tuple[dict[str, str], set[str]]:
+def scan(root: Path, roots: dict[str, Path] | None = None) -> tuple[dict[str, str], set[str]]:
     """Retourne ({skill : empreinte}, {skills illisibles à ne surtout pas toucher})."""
     skills, unreadable = {}, set()
     if not root.is_dir():
@@ -126,7 +128,7 @@ def scan(root: Path) -> tuple[dict[str, str], set[str]]:
                 if entry.is_symlink() or not entry.exists():
                     unreadable.add(entry.name)  # lien cassé : surtout pas une désinstallation
                 continue
-            value = digest(entry)
+            value = internal_link(entry, roots or {}) or digest(entry)
             if value:
                 skills[entry.name] = value
         except OSError as error:
@@ -163,6 +165,31 @@ def is_link(path: Path) -> bool:
         return bool(os.lstat(path).st_file_attributes & 0x400)  # point de réanalyse Windows
     except (AttributeError, OSError):
         return False
+
+
+def internal_link(entry: Path, roots: dict[str, Path]) -> str | None:
+    """"link:<racine>/<skill>" si entry est un lien vers un skill d'une racine synchronisée."""
+    if not is_link(entry):
+        return None
+    target = os.readlink(entry)
+    if target.startswith("\\\\?\\"):
+        target = target[4:]
+    target = os.path.normpath(os.path.join(entry.parent, target))
+    parent = os.path.normcase(os.path.realpath(os.path.dirname(target)))
+    for name, root in roots.items():
+        if parent == os.path.normcase(os.path.realpath(root)):
+            return f"{LINK}{name}/{os.path.basename(target)}"
+    return None
+
+
+def make_link(target: Path, path: Path) -> None:
+    """Jonction sous Windows (sans droits particuliers), lien symbolique relatif ailleurs."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(os.path.abspath(target), os.path.abspath(path))
+    else:
+        os.symlink(os.path.relpath(target, os.path.realpath(path.parent)), path)
 
 
 def backup(path: Path, stamp: str, root_name: str) -> None:
@@ -314,33 +341,62 @@ class Collection:
 
 
 class SkillFolder(Collection):
-    def __init__(self, name: str, root: Path, repo: Path):
+    def __init__(self, name: str, roots: dict[str, Path], repo: Path):
         super().__init__(name)
-        self.root = root
+        self.roots = roots
+        self.root = roots[name]
         self.store = repo / "skills" / name
+        self.links = repo / "links" / f"{name}.json"
 
     def read(self, known: dict):
         if known and not self.root.is_dir():
             log.warning("%s : dossier %s absent, ignoré (aucune suppression)", self.name, self.root)
             return None
-        local, unreadable = scan(self.root)
+        local, unreadable = scan(self.root, self.roots)
         remote, _ = scan(self.store)
+        for item, target in read_json(self.links, {}).items():
+            remote[item] = LINK + target
         for item in unreadable:
             local.pop(item, None)
             remote.pop(item, None)
         return local, remote, unreadable
 
     def push(self, item: str, local: dict) -> None:
-        if item in local:
-            mirror(self.root / item, self.store / item)
-        else:
+        links = read_json(self.links, {})
+        value = local.get(item, "")
+        if value.startswith(LINK):
+            links[item] = value[len(LINK):]
             shutil.rmtree(long_path(self.store / item), ignore_errors=True)
+        else:
+            links.pop(item, None)
+            if value:
+                mirror(self.root / item, self.store / item)
+            else:
+                shutil.rmtree(long_path(self.store / item), ignore_errors=True)
+        if links or self.links.exists():
+            write_json(self.links, links)
+
+    def link_target(self, value: str) -> Path:
+        root, _, skill = value[len(LINK):].partition("/")
+        if root not in self.roots or skill in ("", ".", "..") or "/" in skill or "\\" in skill:
+            raise OSError(f"lien impossible vers {value[len(LINK):]}")
+        return self.roots[root] / skill
 
     def pull(self, item: str, remote: dict, stamp: str) -> None:
         target = self.root / item
+        value = remote.get(item, "")
+        linked_to = self.link_target(value) if value.startswith(LINK) else None
+        if linked_to and not linked_to.is_dir():
+            raise OSError(f"cible du lien absente : {linked_to}")
         if target.exists():
             backup(target, stamp, self.name)
-        if item in remote:
+        if linked_to:
+            if os.path.lexists(target):
+                remove_skill(target)
+            make_link(linked_to, target)
+        elif value:
+            if internal_link(target, self.roots):
+                remove_skill(target)  # sinon on écrirait à travers le lien, dans l'autre racine
             mirror(self.store / item, target)
         else:
             remove_skill(target)
@@ -389,8 +445,8 @@ class LockFile(Collection):
 # --------------------------------------------------------------------------- synchronisation
 
 def collections(config: dict, repo: Path) -> list[Collection]:
-    result: list[Collection] = [SkillFolder(name, expand(path), repo)
-                                for name, path in config.get("roots", DEFAULT_ROOTS).items()]
+    roots = {name: expand(path) for name, path in config.get("roots", DEFAULT_ROOTS).items()}
+    result: list[Collection] = [SkillFolder(name, roots, repo) for name in roots]
     lockfile = config.get("lockfile", DEFAULT_LOCKFILE)
     if lockfile:
         result.append(LockFile(expand(lockfile), repo))
@@ -472,28 +528,30 @@ def sync(config: dict, dry_run: bool = False, allow_mass_delete: bool = False) -
     # 2) Appliquer ensuite ce qui vient des autres PC.
     stamp = time.strftime("%Y%m%d-%H%M%S")
     failures = []
-    for collection, plan, local, remote, base in work:
-        for item, action in plan.items():
-            try:
-                if action in ("pull", "conflict"):
-                    collection.pull(item, remote, stamp)
-                    value = remote.get(item)
-                else:
-                    value = local.get(item)
-            except OSError as error:
-                failures.append(f"{collection.name}/{item} : {error}")
-                continue
-            if value is None:
-                base.pop(item, None)
+    jobs = [(job, item, action) for job in work for item, action in job[1].items()]
+    # Les liens en dernier : leur cible doit déjà être arrivée.
+    jobs.sort(key=lambda j: j[2] != "push" and str(j[0][3].get(j[1])).startswith(LINK))
+    for (collection, _plan, local, remote, base), item, action in jobs:
+        try:
+            if action in ("pull", "conflict"):
+                collection.pull(item, remote, stamp)
+                value = remote.get(item)
             else:
-                base[item] = value
-            verb = {"pull": "reçu", "push": "envoyé",
-                    "conflict": "CONFLIT (version du dépôt gardée, la vôtre est dans backups/)"}
-            gone = value is None
-            log.info("%s/%s : %s%s", collection.name, item, verb[action],
-                     " (désinstallé)" if gone else "")
+                value = local.get(item)
+        except OSError as error:
+            failures.append(f"{collection.name}/{item} : {error}")
+            continue
+        if value is None:
+            base.pop(item, None)
+        else:
+            base[item] = value
+        verb = {"pull": "reçu", "push": "envoyé",
+                "conflict": "CONFLIT (version du dépôt gardée, la vôtre est dans backups/)"}
+        log.info("%s/%s : %s%s", collection.name, item, verb[action],
+                 " (désinstallé)" if value is None else "")
+    for collection, *_, base in work:
         state[collection.name] = base
-        write_json(state_path, state)
+    write_json(state_path, state)
     prune_backups()
     if failures:
         raise SyncError("certains éléments ont échoué (fichier ouvert ?) : " + "; ".join(failures))

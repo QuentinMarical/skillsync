@@ -181,6 +181,13 @@ Ils ne sont pas synchronisés. SkillSync s'occupe des skills posés dans des dos
 </details>
 
 <details>
+<summary><b><code>npx skills</code> crée des liens entre <code>~/.claude/skills</code> et <code>~/.agents/skills</code>, sont-ils conservés ?</b></summary>
+
+Oui. Un lien qui vise un skill d'un autre dossier synchronisé est recréé comme lien sur les autres PC (jonction sous Windows, lien symbolique ailleurs) : une mise à jour se voit des deux côtés. Mettez à jour SkillSync sur **tous** vos PC (relancez la commande d'installation) : la version 1.0 ne comprend pas ces liens et les retirerait.
+
+</details>
+
+<details>
 <summary><b>Un skill est un lien symbolique vers un projet, que se passe-t-il ?</b></summary>
 
 Son contenu est envoyé ; les autres PC reçoivent un vrai dossier. Si une modification revient d'ailleurs, elle est écrite dans le dossier visé par le lien (après sauvegarde). Une désinstallation retire seulement le lien.
