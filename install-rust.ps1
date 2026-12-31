@@ -5,6 +5,7 @@
 # Pour les tests : SKILLSYNC_HOME, SKILLSYNC_SOURCE (dossier au lieu du téléchargement), SKILLSYNC_NO_TASK.
 & {
     $ErrorActionPreference = 'Stop'
+    Set-StrictMode -Off  # une session stricte ne doit pas faire échouer les lectures d'un $config absent
     $release = 'https://github.com/QuentinMarical/skillsync/releases/download/v2.1.0'
     # Certificat autosigné qui signe les exécutables publiés (valable jusqu'en 2226).
     $signer = 'EE370FAD18D6F52EE8C244762278146561D5D631'
@@ -95,6 +96,10 @@
         # L'application ouverte verrouille son exécutable.
         Get-Process skillsync-app -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$bin\skillsync-app.exe" } |
             ForEach-Object { $_ | Stop-Process -Force; $_.WaitForExit(5000) | Out-Null }
+        # Une synchro en cours verrouille le sien : on la laisse finir avant de remplacer quoi que ce soit.
+        foreach ($process in @(Get-Process skillsync, skillsyncw -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$bin\") })) {
+            if (-not $process.WaitForExit(300000)) { throw "Une synchronisation est en cours. Relancez la commande dans quelques minutes." }
+        }
         foreach ($name in $files) { Copy-Item "$temp\$name" "$bin\$name" -Force }
 
         $options = @('--home', $dir, 'init')

@@ -137,9 +137,16 @@ fn gh(args: &[&str], env: &[(String, String)]) -> Result<Option<String>> {
     Ok(output.success.then(|| output.stdout.trim().to_string()))
 }
 
+/// Le chemin vient du lockfile : il ne doit pas changer la requête envoyée à GitHub.
+pub fn safe_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+        && !path.contains(|c: char| c.is_control() || "?#%\\".contains(c))
+}
+
 /// La source est-elle publique et contient-elle toujours ce skill ?
 fn online(source: &str, path: &str, env: &[(String, String)]) -> Result<bool> {
-    if !repository(source) {
+    if !repository(source) || !safe_path(path) {
         return Ok(false);
     }
     let visibility = gh(
@@ -232,6 +239,18 @@ pub fn publish(context: &Context, config: &Value, names: &[String]) -> Result<St
     }
     let work = context.home.join("share");
     files::remove_tree(&work)?;
+    let pushed = push(&work, &repo, &skills, &env);
+    let cleaned = files::remove_tree(&work);
+    pushed?;
+    cleaned?;
+    context.log(&format!(
+        "partagé publiquement dans {repo} : {}",
+        names.join(", ")
+    ));
+    command_line(&repo, &titles)
+}
+
+fn push(work: &Path, repo: &str, skills: &[Skill], env: &[(String, String)]) -> Result<()> {
     let url = format!("https://github.com/{repo}.git");
     let git = |args: &[&str], dir: Option<&Path>| -> Result<()> {
         let mut all = vec![
@@ -251,7 +270,7 @@ pub fn publish(context: &Context, config: &Value, names: &[String]) -> Result<St
             "user.email=skillsync@localhost",
         ];
         all.extend_from_slice(args);
-        let output = run("git", &all, dir, &env)?;
+        let output = run("git", &all, dir, env)?;
         if output.success {
             Ok(())
         } else {
@@ -263,25 +282,20 @@ pub fn publish(context: &Context, config: &Value, names: &[String]) -> Result<St
         }
     };
     git(&["clone", "--quiet", &url, &work.to_string_lossy()], None)?;
-    for skill in &skills {
+    for skill in skills {
         files::mirror(&skill.path, &work.join("skills").join(&skill.folder))?;
     }
-    git(&["add", "-A"], Some(&work))?;
-    if !run("git", &["status", "--porcelain"], Some(&work), &[])?
+    git(&["add", "-A"], Some(work))?;
+    if !run("git", &["status", "--porcelain"], Some(work), &[])?
         .stdout
         .trim()
         .is_empty()
     {
         git(
             &["commit", "--quiet", "-m", "Partage de skills"],
-            Some(&work),
+            Some(work),
         )?;
-        git(&["push", "--quiet", "origin", "HEAD:main"], Some(&work))?;
+        git(&["push", "--quiet", "origin", "HEAD:main"], Some(work))?;
     }
-    files::remove_tree(&work)?;
-    context.log(&format!(
-        "partagé publiquement dans {repo} : {}",
-        names.join(", ")
-    ));
-    command_line(&repo, &titles)
+    Ok(())
 }

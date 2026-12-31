@@ -22,6 +22,21 @@ fn lines_are_safe_to_paste() {
 }
 
 #[test]
+fn invisible_characters_and_hostile_paths_are_refused() {
+    for bad in ["a\u{202e}b", "a\u{00a0}b", "a\u{200b}b", "a\u{7}b"] {
+        assert!(
+            share::command_line("a/b", &[bad.into()]).is_err(),
+            "{bad:?}"
+        );
+    }
+    assert!(share::command_line("a/b", &["Résumé".into()]).is_ok());
+    assert!(share::safe_path("skills/x/SKILL.md"));
+    for bad in ["../x", "a/../b", "/a", "a?ref=x", "a#b", "a%2e%2e/b", ""] {
+        assert!(!share::safe_path(bad), "{bad:?}");
+    }
+}
+
+#[test]
 fn lists_titles_and_sources_and_hides_secrets() {
     let base = std::env::temp_dir().join(format!("skillsync-share-{}", std::process::id()));
     let skill = base.join("skills/dossier");

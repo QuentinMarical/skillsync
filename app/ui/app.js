@@ -28,12 +28,13 @@ function tick() {
   $("#in").textContent = state.enabled
     ? `Prochain passage, dans ${Math.ceil((next - now) / 60000)} min`
     : "Synchro automatique désactivée";
+  // Mêmes instants que la tâche : comptés depuis minuit, y compris pour un intervalle inhabituel.
+  const start = new Date(now);
+  start.setMinutes(0, 0, 0);
   const marks = [];
-  for (let minute = 0; minute < 60; minute += Math.max(state.interval, 5)) {
-    const slot = new Date(now);
-    slot.setMinutes(minute, 0, 0);
-    const mark = el("div", { textContent: clock(slot) });
-    if (state.enabled && slot.getTime() === next.getTime()) mark.className = "is-next";
+  for (let t = midnight.getTime() + Math.ceil((start - midnight) / step) * step; t < start.getTime() + 3600000; t += step) {
+    const mark = el("div", { textContent: clock(new Date(t)) });
+    if (state.enabled && t === next.getTime()) mark.className = "is-next";
     marks.push(mark);
   }
   if (marks.length > 6) marks.forEach((m) => (m.textContent = m.textContent.slice(3)));
@@ -119,7 +120,7 @@ async function run(button, busy, work) {
     await work();
   } catch (error) {
     status(String(error), true);
-    $("#login-error").textContent = String(error);
+    if (!$("#login").hidden) $("#login-error").textContent = String(error);
   } finally {
     button.disabled = false;
     button.textContent = label;
