@@ -28,3 +28,23 @@ jobs:
         run: ./tests/fresh_pc.ps1
       - if: runner.os == 'Linux'
         run: sh tests/fresh_linux.sh
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: rustup update stable && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build
+      - if: runner.os != 'Windows'
+        run: python tests/cross_compat.py target/debug/skillsync
+      - if: runner.os == 'Windows'
+        run: python tests/cross_compat.py target/debug/skillsync.exe

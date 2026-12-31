@@ -316,6 +316,30 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(self.b.read("demo"), "autonome")
         self.assertEqual((self.b.agents / "demo" / "SKILL.md").read_text(), "v1")
 
+    def test_repo_names_never_escape_the_skills_folder(self):
+        self.a.write("demo")
+        self.both()
+        pc_home = self.b.skills.parent
+        (pc_home / "precieux.txt").write_text("intact")
+        work = self.base / "tamper"
+        git = ["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@localhost"]
+        subprocess.run(["git", "clone", "-q", str(self.remote), str(work)], check=True)
+        (work / "links").mkdir(exist_ok=True)
+        (work / "links" / "claude.json").write_text(
+            '{"..": "claude/demo", "../dehors": "claude/demo"}')
+        for command in (["add", "-A"], ["commit", "-qm", "tamper"], ["push", "-q", "origin", "HEAD:main"]):
+            subprocess.run(git + command, check=True)
+        try:
+            self.b.sync()
+        except Exception:
+            pass
+        self.assertEqual((pc_home / "precieux.txt").read_text(), "intact")
+        self.assertFalse(os.path.lexists(pc_home / "dehors"))
+
+    def test_cron_line_cannot_be_injected(self):
+        line = skillsync.cron_line("/a", "/o'x", "/$(id)", "/h/100%", 15)
+        self.assertIn("'/o'\\''x' '/$(id)' --home '/h/100\\%'", line)
+
 
 if __name__ == "__main__":
     unittest.main()

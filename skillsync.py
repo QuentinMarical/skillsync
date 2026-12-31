@@ -63,6 +63,13 @@ def long_path(path: Path) -> str:
     return text
 
 
+def safe_name(name: str) -> bool:
+    """Un nom venu du dépôt ne doit désigner qu'un élément à l'intérieur de sa racine."""
+    windows = os.name == "nt" and (":" in name or name.endswith((".", " ")))
+    return bool(name) and not name.startswith(".") and "/" not in name \
+        and "\\" not in name and not windows
+
+
 def read_json(path: Path, default):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -380,7 +387,10 @@ class SkillFolder(Collection):
         remote, _ = scan(self.store)
         for item, target in read_json(self.links, {}).items():
             remote[item] = LINK + target
-        for item in unreadable:
+        unsafe = {item for item in [*local, *remote] if not safe_name(item)}
+        for item in unsafe:
+            log.warning("%s : nom refusé, ignoré : %r", self.name, item)
+        for item in unreadable | unsafe:
             local.pop(item, None)
             remote.pop(item, None)
         return local, remote, unreadable
@@ -602,7 +612,7 @@ def deleted_skills(repo: Repo, roots: dict[str, Path]) -> dict[str, dict[str, st
             commit = line.split()[1]
             continue
         parts = line.split("/")
-        if len(parts) > 2 and parts[1] in roots:
+        if len(parts) > 2 and parts[1] in roots and safe_name(parts[2]):
             _, root, name = parts[:3]
             if not (repo.path / "skills" / root / name).exists():
                 found.setdefault(name, {}).setdefault(root, commit + "^")  # le plus récent gagne
@@ -697,9 +707,18 @@ def install_task(minutes: int) -> None:
             "-Force | Out-Null")
         run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command])
     else:
-        line = (f'*/{minutes} * * * * PATH="{os.environ.get("PATH", "")}" "{sys.executable}" '
-                f'"{script}" --home "{home}" sync >/dev/null 2>&1 # {TASK_NAME}')
-        write_crontab(line)
+        write_crontab(cron_line(os.environ.get("PATH", ""), sys.executable, script, home, minutes))
+
+
+def cron_line(path: str, program: str, script: str, home: str, minutes: int) -> str:
+    """Chaque valeur entre apostrophes, et `%` échappé (cron le lit comme une fin de ligne)."""
+    def quote(text: str) -> str:
+        if "\n" in text or "\r" in text:
+            raise SyncError("planification impossible : retour à la ligne dans un chemin")
+        return "'" + text.replace("'", "'\\''").replace("%", "\\%") + "'"
+
+    return (f"*/{minutes} * * * * PATH={quote(path)} {quote(program)} {quote(script)} "
+            f"--home {quote(home)} sync >/dev/null 2>&1 # {TASK_NAME}")
 
 
 def write_crontab(line: str | None) -> None:
